@@ -1,0 +1,60 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Live watch face</title>
+<style>body{margin:0;background:#0b0d12;color:#fff;font:17px/1.4 -apple-system,system-ui,sans-serif;padding:24px 20px;text-align:center}canvas{width:180px;height:210px;border-radius:26px;border:2px solid #2a303c;background:#000}button{display:block;width:100%;max-width:340px;margin:20px auto;padding:17px;border:0;border-radius:16px;background:#ff8a3d;color:#1e0a00;font:700 19px -apple-system,system-ui,sans-serif}button:disabled{opacity:.4}#s{font-weight:600;min-height:48px}progress{width:100%;max-width:340px;height:10px}pre{text-align:left;font-size:11px;color:#8d96a8;white-space:pre-wrap;word-break:break-all}</style></head><body>
+<canvas id="c" width="140" height="163"></canvas><p id="s">Loading today's face…</p><progress id="p" max="1" value="0"></progress><button id="b" disabled>Send live face</button><button id="n" style="background:#4cc9f0">Show next face</button><button id="o" style="background:#2a303c;color:#fff">Back to photo face</button><pre id="l"></pre>
+<script>
+const $=i=>document.getElementById(i),say=t=>{$('s').textContent=t;log(t)},log=t=>$('l').textContent+=new Date().toLocaleTimeString()+'  '+t+'\n';
+const U=n=>'0000'+n+'-0000-1000-8000-00805f9b34fb',hex=a=>[...a].map(x=>x.toString(16).padStart(2,'0')).join(''),un=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16))),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const W=240,H=284,PW=140,PH=163,PREV=PW*PH*2,_=0;
+let SIZE=0,face,busy=false,buf=[],got=[];
+async function load(){
+  const key=location.hash.slice(1);if(!/^[0-9a-f]{64}$/.test(key))throw Error('This link is missing its key. Open the full link.');
+  const r=await fetch('live.bin?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Could not load the picture.');
+  const d=new Uint8Array(await r.arrayBuffer()),k=await crypto.subtle.importKey('raw',un(key),'AES-GCM',false,['decrypt']);
+  face=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:d.slice(0,12)},k,d.slice(12)));
+  SIZE=face.length;if(face[0]!==0x81||face[1]!==18||face[2]!==103||SIZE<60000||SIZE>=565248)throw Error('The face file looks wrong, so nothing will be sent.');
+  const x=$('c').getContext('2d'),m=x.createImageData(PW,PH),q=SIZE-PREV;
+  for(let i=0;i<PW*PH;i++){const v=face[q+2*i]<<8|face[q+2*i+1];m.data.set([(v>>11)*255/31,(v>>5&63)*255/63,(v&31)*255/31,255],4*i)}
+  x.putImageData(m,0,0)}
+function onNote(e){const v=e.target.value;buf.push(...new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
+  while(buf.length>=5){if(buf[0]!==0xfe||buf[1]!==0xea){buf.shift();continue}const n=((buf[2]&15)<<8)|buf[3];if(n<5){buf.shift();continue}if(buf.length<n)break;const f=buf.splice(0,n);got.push(f);if(f[4]!==0x74||f.length!==7||f[6]%100===0)log('watch: '+hex(f))}}
+async function reply(cmd,ms,step=50){for(const end=Date.now()+ms;Date.now()<end;await wait(step)){const i=got.findIndex(f=>[].concat(cmd).includes(f[4]));if(i>=0)return got.splice(i,1)[0]}return null}
+const put=(c,d)=>c.writeValueWithoutResponse?c.writeValueWithoutResponse(d):c.writeValue(d);
+function crc16(d){let c=0xfeea;for(const b of d){c^=b<<8;for(let i=0;i<8;i++)c=c&0x8000?(c<<1^0x1021)&65535:c<<1&65535}return c}
+/* The watch asks for each piece by number (74 + index) and ends with FFFF + a check code of the whole picture. */
+async function transfer(ctl,dat,t){
+  const crc=crc16(face),att=t<3?244:180,gap=[0,15,40,60][t];let N=att,last=-1,rep=0,quiet=0,sent=0;got=[];
+  log('try '+t+', check code '+crc.toString(16));$('p').value=0;await put(ctl,un('feea200974'+SIZE.toString(16).padStart(8,'0')));
+  const cancel=async why=>{log('stopped: '+why);try{await put(ctl,un('feea200974ffffffff'))}catch(e){}return false};
+  const piece=async i=>{const d=face.slice(i*N,(i+1)*N);for(let o=0;o<d.length;o+=att){await put(dat,d.slice(o,o+att));if(d.length>att)await wait(gap)}sent++;$('p').value=Math.min(1,(i+1)*N/SIZE)};
+  for(;;){
+    const f=await reply([0x74,0xba],last<0?8000:3000,10);
+    if(!f){if(last<0)return cancel('the watch never asked for the picture');if(++quiet>4)return cancel('the watch went quiet at piece '+last);log('no answer, sending piece '+last+' again');await piece(last);continue}
+    if(f[4]===0xba){if(f[5]===1&&f.length>=8){const n=f[6]|f[7]<<8;if(n>=20&&n<=32768)N=n;log('piece size '+N)}continue}
+    if(f.length>=9){const c=f[7]<<8|f[8];log('watch check code '+c.toString(16)+', pieces sent '+sent);if(c!==crc)return cancel('check codes differ');await put(ctl,un('feea20097400000000'));return true}
+    const i=f[5]<<8|f[6];if(f.length!==7||i*N>=SIZE)return cancel('odd request '+hex(f));
+    quiet=0;rep=i===last?rep+1:0;if(rep>8)return cancel('piece '+i+' was asked for again and again');last=i;await piece(i)}}
+const pick=async()=>dev0||(dev0=await navigator.bluetooth.requestDevice(new URLSearchParams(location.search).has('all')?{acceptAllDevices:true,optionalServices:OPT}:{filters:[{namePrefix:'R30'},{services:[U('feea')]}],optionalServices:OPT}));
+const OPT=[U('feea'),U('180a'),U('180f')];let dev0=null;
+async function open(){const dev=await pick();say('Connecting…');const g=await dev.gatt.connect(),sv=await g.getPrimaryService(U('feea'));buf=[];got=[];
+  const ctl=await sv.getCharacteristic(U('fee2')),dat=await sv.getCharacteristic(U('fee6')),nt=await sv.getCharacteristic(U('fee3'));
+  nt.removeEventListener?.('characteristicvaluechanged',onNote);nt.addEventListener('characteristicvaluechanged',onNote);await nt.startNotifications();return{dev,g,ctl,dat}}
+const read=async(g,s,c)=>(await(await g.getPrimaryService(U(s))).getCharacteristic(U(c))).readValue();
+async function current(ctl){got=[];await put(ctl,un('feea200529'));const f=await reply(0x29,3000);return f&&f.length>5?f[5]:null}
+async function run(fn){if(busy)return;busy=true;for(const i of 'bno')$(i).disabled=true;let w;try{w=await open();await fn(w)}catch(e){say(e.message||String(e));if(!w)dev0=null}
+  try{w&&w.dev.gatt.disconnect()}catch(e){}busy=false;$('b').disabled=!face;$('n').disabled=$('o').disabled=false}
+async function send({g,ctl,dat}){
+  say('Checking the watch…');const sw=new TextDecoder().decode(await read(g,'180a','2a28'));log('software '+sw);
+  if(!sw.startsWith('MOY-LFO3-'))throw Error('This is not the watch the face was made for. Nothing was sent.');
+  const bat=(await read(g,'180f','2a19')).getUint8(0);log('battery '+bat+'%');if(bat<50)throw Error('Charge the watch to at least 50% first (now '+bat+'%). Nothing was sent.');
+  got=[];await put(ctl,un('feea200584'));const q=await reply(0x84,6000);if(!q||q[q.length-1]!==0x3c)throw Error('The watch did not report face type 60. Nothing was sent.');
+  log('face before: '+await current(ctl));say('Sending… keep this page open');
+  let ok=false;for(let t=1;t<=3&&!ok;t++){if(t>1){say('Trying again ('+t+' of 3)…');await wait(1500)}ok=await transfer(ctl,dat,t)}
+  if(!ok)throw Error('The face did not arrive whole, so I cancelled it. Your photo face is still there. Screenshot this page for Claude.');
+  await wait(4000);log('face after: '+await current(ctl));say('Sent, and the watch confirmed every piece. If the live face is not showing, tap Show next face until it is.')}
+async function next({ctl}){const c=await current(ctl);if(c===null)throw Error('The watch did not say which face it shows.');
+  for(let i=c+1;i<=13;i++){await put(ctl,un('feea200619'+i.toString(16).padStart(2,'0')));await wait(900);const n=await current(ctl);log('asked for face '+i+', now '+n);if(n===i){say('Now showing face '+i+'.');return}}
+  await put(ctl,un('feea20061901'));await wait(500);say('Back at the first face.')}
+async function photo({ctl}){await put(ctl,un('feea20061903'));await wait(900);say('Now showing face '+await current(ctl)+' (your photo face is 3).')}
+$('b').onclick=()=>run(send);$('n').onclick=()=>run(next);$('o').onclick=()=>run(photo);
+(async()=>{try{await load();if(!navigator.bluetooth){say('Open this page in Bluefy, not Safari.');return}$('b').disabled=false;say('Ready (live version 1).')}catch(e){say(e.message||String(e))}})();
+</script></body></html>
