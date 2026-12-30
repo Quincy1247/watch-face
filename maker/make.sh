@@ -1,0 +1,8 @@
+#!/bin/bash
+# usage: make.sh <work folder holding face.json> <key>   (work folder must be outside this repository)
+set -e
+D="$(cd "$(dirname "$0")" && pwd)"; W="$(cd "$1" && pwd)"
+case "$W/" in "$(dirname "$D")"/*) echo "work folder must be outside the repository"; exit 1;; esac
+mkdir -p "$W/t"; cp "$W/face.json" "$D"/*.py "$W/t/"; cd "$W/t"
+python3 draw.py; python3 build.py; python3 check.py; cp watch-face.png "$W/"; cp live.bin face.raw; python3 pack.py face.raw "$2"
+cp live.bin "$D/../live.bin"; echo READY

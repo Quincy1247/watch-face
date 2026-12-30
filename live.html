@@ -8,7 +8,7 @@ const W=240,H=284,PW=140,PH=163,PREV=PW*PH*2,_=0;
 let SIZE=0,face,busy=false,buf=[],got=[];
 async function load(){
   const key=location.hash.slice(1);if(!/^[0-9a-f]{64}$/.test(key))throw Error('This link is missing its key. Open the full link.');
-  const r=await fetch('live.bin?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Could not load the picture.');
+  const r=await fetch('https://raw.githack.com/Quincy1247/watch-face/main/live.bin?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Could not load the picture.');
   const d=new Uint8Array(await r.arrayBuffer()),k=await crypto.subtle.importKey('raw',un(key),'AES-GCM',false,['decrypt']);
   face=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:d.slice(0,12)},k,d.slice(12)));
   SIZE=face.length;if(face[0]!==0x81||face[1]!==18||face[2]!==103||SIZE<60000||SIZE>=565248)throw Error('The face file looks wrong, so nothing will be sent.');
@@ -56,5 +56,5 @@ async function next({ctl}){const c=await current(ctl);if(c===null)throw Error('T
   await put(ctl,un('feea20061901'));await wait(500);say('Back at the first face.')}
 async function photo({ctl}){await put(ctl,un('feea20061903'));await wait(900);say('Now showing face '+await current(ctl)+' (your photo face is 3).')}
 $('b').onclick=()=>run(send);$('n').onclick=()=>run(next);$('o').onclick=()=>run(photo);
-(async()=>{try{await load();if(!navigator.bluetooth){say('Open this page in Bluefy, not Safari.');return}$('b').disabled=false;say('Ready (live version 2).')}catch(e){say(e.message||String(e))}})();
+(async()=>{try{await load();if(!navigator.bluetooth){say('Open this page in Bluefy, not Safari.');return}$('b').disabled=false;say('Ready (live version 3).')}catch(e){say(e.message||String(e))}})();
 </script></body></html>
