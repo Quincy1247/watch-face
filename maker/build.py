@@ -52,7 +52,7 @@ def make(num=50247):
         if 11<=i<21 or 92<=i<102:   # clock digits packed, as on the proven face
             r=rle(px(calm(b,12)));d=r
         if i==len(bl)-1:
-            r=rle(px(calm(b,QUALITY)))
+            r=rle(px(calm(b,10)))
             if r and len(r)<len(d):d=r
         off.append(len(body));body+=d+bytes(-len(d)%4)   # keep every picture on a 4-byte step
     h=bytes([0x81,len(fields),len(bl)])+struct.pack('<H',num)+b''.join(struct.pack('<BBHHHH',*f) for f in fields).ljust(390,b'\0')+bytes(5)+struct.pack('<250I',*(off+[0]*(250-len(off))))+struct.pack('<H',len(frames))+bytes(498)
