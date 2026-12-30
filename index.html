@@ -38,7 +38,7 @@ async function send(dev){
     await wait(500);dev.gatt.disconnect();
   }catch(e){say(e.message||String(e));try{dev.gatt.disconnect()}catch(_){}}
   busy=false;$('b').disabled=false}
-$('b').onclick=async()=>{try{send(await navigator.bluetooth.requestDevice({filters:[{namePrefix:'R30'}],optionalServices:[U('feea')]}))}catch(e){say('Watch not picked: '+(e.message||e))}};
+$('b').onclick=async()=>{try{send(await navigator.bluetooth.requestDevice(new URLSearchParams(location.search).has('all')?{acceptAllDevices:true,optionalServices:[U('feea')]}:{filters:[{namePrefix:'R30'},{services:[U('feea')]}],optionalServices:[U('feea')]}))}catch(e){say('Watch not picked: '+(e.message||e))}};
 (async()=>{try{await load();if(!navigator.bluetooth){say('Open this page in the Bluetooth browser, not Safari.');return}
   $('b').disabled=false;say('Ready.');
   if(new URLSearchParams(location.search).has('auto')&&navigator.bluetooth.getDevices){const d=(await navigator.bluetooth.getDevices()).find(x=>/^R30/.test(x.name||''));log('remembered watch: '+(d?d.name:'none'));if(d)send(d)}
