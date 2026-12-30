@@ -4,8 +4,8 @@
 <script>
 const $=i=>document.getElementById(i),say=t=>{$('s').textContent=t;log(t)},log=t=>$('l').textContent+=new Date().toLocaleTimeString()+'  '+t+'\n';
 const U=n=>'0000'+n+'-0000-1000-8000-00805f9b34fb',hex=a=>[...a].map(x=>x.toString(16).padStart(2,'0')).join(''),un=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16))),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const W=240,H=284,PW=140,PH=163,SIZE=(W*H+PW*PH)*2,CHUNK=244,GAP=+new URLSearchParams(location.search).get('gap')||90;
-const FAST=GAP<5;let face,busy=false,buf=[],got=[];
+const W=240,H=284,PW=140,PH=163,SIZE=(W*H+PW*PH)*2,_=0;
+let face,busy=false,buf=[],got=[];
 async function load(){
   const key=location.hash.slice(1);if(!/^[0-9a-f]{64}$/.test(key))throw Error('This link is missing its key. Open the full link.');
   const r=await fetch('face.bin?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Could not load the picture.');
@@ -23,9 +23,23 @@ function battery(n){const x=$('c').getContext('2d',{willReadFrequently:true}),c=
   const m=x.getImageData(184,27,46,15).data;
   for(let r=0;r<15;r++)for(let q=0;q<46;q++){const i=4*(r*46+q),o=2*((27+r)*W+184+q),v=(m[i]>>3)<<11|(m[i+1]>>2)<<5|m[i+2]>>3;face[o]=v>>8;face[o+1]=v&255}}
 function onNote(e){const v=e.target.value;buf.push(...new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
-  while(buf.length>=5){if(buf[0]!==0xfe||buf[1]!==0xea){buf.shift();continue}const n=((buf[2]&15)<<8)|buf[3];if(n<5){buf.shift();continue}if(buf.length<n)break;const f=buf.splice(0,n);got.push(f);log('watch: '+hex(f))}}
-async function reply(cmd,ms){for(const end=Date.now()+ms;Date.now()<end;await wait(50)){const i=got.findIndex(f=>f[4]===cmd);if(i>=0)return got.splice(i,1)[0]}return null}
+  while(buf.length>=5){if(buf[0]!==0xfe||buf[1]!==0xea){buf.shift();continue}const n=((buf[2]&15)<<8)|buf[3];if(n<5){buf.shift();continue}if(buf.length<n)break;const f=buf.splice(0,n);got.push(f);if(f[4]!==0x6e||f.length!==7||f[6]%100===0)log('watch: '+hex(f))}}
+async function reply(cmd,ms,step=50){for(const end=Date.now()+ms;Date.now()<end;await wait(step)){const i=got.findIndex(f=>[].concat(cmd).includes(f[4]));if(i>=0)return got.splice(i,1)[0]}return null}
 const put=(c,d)=>c.writeValueWithoutResponse?c.writeValueWithoutResponse(d):c.writeValue(d);
+function crc16(d){let c=0xfeea;for(const b of d){c^=b<<8;for(let i=0;i<8;i++)c=c&0x8000?(c<<1^0x1021)&65535:c<<1&65535}return c}
+/* The watch asks for each piece by number (6E + index) and ends with FFFF + a check code of the whole picture. */
+async function transfer(ctl,dat,t){
+  const crc=crc16(face),att=t<3?244:180,gap=[0,15,40,60][t];let N=att,last=-1,rep=0,quiet=0,sent=0;got=[];
+  log('try '+t+', check code '+crc.toString(16));$('p').value=0;await put(ctl,un('feea20096e'+SIZE.toString(16).padStart(8,'0')));
+  const cancel=async why=>{log('stopped: '+why);try{await put(ctl,un('feea20096effffffff'))}catch(e){}return false};
+  const piece=async i=>{const d=face.slice(i*N,(i+1)*N);for(let o=0;o<d.length;o+=att){await put(dat,d.slice(o,o+att));if(d.length>att)await wait(gap)}sent++;$('p').value=Math.min(1,(i+1)*N/SIZE)};
+  for(;;){
+    const f=await reply([0x6e,0xba],last<0?8000:3000,10);
+    if(!f){if(last<0)return cancel('the watch never asked for the picture');if(++quiet>4)return cancel('the watch went quiet at piece '+last);log('no answer, sending piece '+last+' again');await piece(last);continue}
+    if(f[4]===0xba){if(f[5]===1&&f.length>=8){const n=f[6]|f[7]<<8;if(n>=20&&n<=32768)N=n;log('piece size '+N)}continue}
+    if(f.length>=9){const c=f[7]<<8|f[8];log('watch check code '+c.toString(16)+', pieces sent '+sent);if(c!==crc)return cancel('check codes differ');await put(ctl,un('feea20096e00000000'));return true}
+    const i=f[5]<<8|f[6];if(f.length!==7||i*N>=SIZE)return cancel('odd request '+hex(f));
+    quiet=0;rep=i===last?rep+1:0;if(rep>8)return cancel('piece '+i+' was asked for again and again');last=i;await piece(i)}}
 async function send(dev){
   if(busy)return;busy=true;$('b').disabled=true;buf=[];got=[];
   try{
@@ -37,20 +51,19 @@ async function send(dev){
     if(!q||hex(q.slice(-9))!=='00f0008c011c00a3ff')throw Error('The watch did not report the size I expect. Nothing was sent.');
     try{const bv=await(await(await g.getPrimaryService(U('180f'))).getCharacteristic(U('2a19'))).readValue(),n=bv.getUint8(0);log('battery '+n+'%');if(n<=100)battery(n)}catch(e){log('battery not readable: '+(e.message||e))}
     say('Sending… keep this page open');
-    const id=[...new Uint8Array(await crypto.subtle.digest('SHA-256',face))].slice(0,32).map(b=>'0'+(b&15).toString(16));id[0]='01';
-    await put(ctl,un('feea202a38000000ffff'+id.join('')));await wait(800); /* time on top, no date, white */
-    await put(ctl,un('feea20096e'+SIZE.toString(16).padStart(8,'0')));await wait(FAST?50:3000);
-    for(let i=0;i<SIZE;i+=CHUNK){await put(dat,face.slice(i,i+CHUNK));$('p').value=Math.min(1,(i+CHUNK)/SIZE);await wait(i<40000&&!FAST?GAP*2:GAP)}
-    const a=await reply(0x6e,15000);log(a?'finished reply '+hex(a):'no finished reply');
-    await put(ctl,un('feea20096e00000000'));await wait(500);await put(ctl,un('feea200539'));await reply(0x39,3000);
+    let ok=false;for(let t=1;t<=3&&!ok;t++){if(t>1){say('Trying again ('+t+' of 3)…');await wait(1500)}ok=await transfer(ctl,dat,t)}
+    if(!ok)throw Error('The picture did not arrive whole, so I cancelled it. Screenshot this page for Claude.');
+    await wait(800);const id=[...new Uint8Array(await crypto.subtle.digest('SHA-256',face))].slice(0,32).map(b=>'0'+(b&15).toString(16));id[0]='01';
+    await put(ctl,un('feea202a38000000ffff'+id.join('')));await wait(500); /* after the picture: time on top, no date, white */
+    got=[];await put(ctl,un('feea200539'));await reply(0x39,3000);
     try{localStorage.setItem('sent',new Date().toDateString())}catch(e){}
-    say(a?'Sent. Check your watch.':'Sent, but the watch did not confirm. Check it.');
+    say('Sent, and the watch confirmed every piece. Check your watch.');
     await wait(500);dev.gatt.disconnect();
   }catch(e){say(e.message||String(e));try{dev.gatt.disconnect()}catch(_){}}
   busy=false;$('b').disabled=false}
 $('b').onclick=async()=>{try{send(await navigator.bluetooth.requestDevice(new URLSearchParams(location.search).has('all')?{acceptAllDevices:true,optionalServices:[U('feea'),U('180f')]}:{filters:[{namePrefix:'R30'},{services:[U('feea')]}],optionalServices:[U('feea'),U('180f')]}))}catch(e){say('Watch not picked: '+(e.message||e))}};
 (async()=>{try{await load();if(!navigator.bluetooth){say('Open this page in the Bluetooth browser, not Safari.');return}
-  $('b').disabled=false;say('Ready.');
+  $('b').disabled=false;say('Ready (version 4).');
   if(new URLSearchParams(location.search).has('auto')&&navigator.bluetooth.getDevices){const d=(await navigator.bluetooth.getDevices()).find(x=>/^R30/.test(x.name||''));log('remembered watch: '+(d?d.name:'none'));if(d)send(d)}
 }catch(e){say(e.message||String(e))}})();
 </script></body></html>
