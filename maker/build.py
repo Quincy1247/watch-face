@@ -15,23 +15,20 @@ def rle(a):
         struct.pack_into('<H',out,2+2*y,len(out))
     return bytes(out)
 def calm(im,q):
-    if not q:return im
-    a=np.asarray(im).astype(int).copy()
-    for y in range(a.shape[0]):
-        for x in range(1,a.shape[1]):
-            if abs(a[y,x]-a[y,x-1]).max()<q:a[y,x]=a[y,x-1]
-    return Image.fromarray(a.astype('uint8'))
+    # q = number of colours to keep; 0 = all. Fewer colours make longer runs, so the file sends faster.
+    return im if not q else im.convert('RGB').quantize(q,method=Image.Quantize.MEDIANCUT,kmeans=2,dither=Image.Dither.NONE).convert('RGB')
 def down(p,w,h):return Image.open(p).convert('RGB').resize((w,h),Image.LANCZOS)
 def tiles(p,w,h):
     im=Image.open(p).convert('RGB');n=im.width//(w*4);im=im.resize((w*n,h),Image.LANCZOS);return [im.crop((i*w,0,i*w+w,h)) for i in range(n)]
 blk=lambda w,h,n:[Image.new('RGB',(w,h))]*n
 bg=down('bg4.png',240,284);clock=tiles('clock.png',26,38);temp=tiles('temp.png',14,26);deg=tiles('deg.png',28,26);ap=tiles('ap.png',16,12);batt=tiles('batt.png',8,14);wx=tiles('wx.png',22,22)
 hide=4   # y of the unused fields: black tiles on the black strip at the very top
-blobs=[bg]+blk(12,16,10)+clock+blk(8,12,10)+blk(8,12,10)+ap+batt+temp+deg+blk(40,16,7)+blk(12,16,10)+wx+[blk(26,38,1)[0]]+clock[1:]
+blobs=[bg]+blk(4,4,10)+clock+blk(4,4,10)+blk(4,4,10)+ap+batt+temp+deg+blk(4,4,7)+blk(4,4,10)+wx+[blk(26,38,1)[0]]+clock[1:]
 CX=100;CY=44
-fields=[(0x01,0,0,0,240,284),(0x47,1,192,hide,12,16),(0x48,1,206,hide,12,16),(0x43,11,CX+64,CY,26,38),(0x44,11,CX+91,CY,26,38),(0x40,92,CX-1,CY,26,38),(0x41,11,CX+26,CY,26,38),
-(0x83,21,53,hide,8,12),(0x93,31,187,hide,8,12),(0x73,31,121,hide,8,12),(0x45,41,218,70,16,12),(0x46,42,218,70,16,12),(0xd3,43,204,27,8,14),(0xd8,53,68,45,14,26),(0x60,66,54,hide,40,16),(0x30,73,158,hide,12,16),(0x11,73,114,hide,12,16),(0xd6,83,14,47,22,22)]
-import glob
+fields=[(0x01,0,0,0,240,284),(0x47,1,192,hide,4,4),(0x48,1,206,hide,4,4),(0x43,11,CX+64,CY,26,38),(0x44,11,CX+91,CY,26,38),(0x40,92,CX-1,CY,26,38),(0x41,11,CX+26,CY,26,38),
+(0x83,21,53,hide,4,4),(0x93,31,187,hide,4,4),(0x73,31,121,hide,4,4),(0x45,41,218,70,16,12),(0x46,42,218,70,16,12),(0xd3,43,204,27,8,14),(0xd8,53,68,45,14,26),(0x60,66,54,hide,4,4),(0x30,73,158,hide,4,4),(0x11,73,114,hide,4,4),(0xd6,83,14,47,22,22)]
+import glob,os
+QUALITY=int(os.environ.get('Q','40'))   # colours per picture
 frames=[bg.crop((0,94,240,284))]+[down(f'page{i+1}.png',240,190) for i in range(len(glob.glob('page[0-9].png')))]
 fields.append((0xf6,102,0,94,240,190))   # tap to change: frame 0 is the normal screen
 def compose(bat='73',t='41',hh='01',mm='14',wi=5,pm=1):
@@ -42,15 +39,21 @@ def compose(bat='73',t='41',hh='01',mm='14',wi=5,pm=1):
     for i in idx:P(i,x,45);x+=16
     P(65,x,45);return im
 def make(num=50247):
-    bl=blobs+frames+[compose().resize((140,163),Image.LANCZOS)]
+    top=bg.copy();top.paste((0,0,0),(0,94,240,284))   # the tap pictures cover everything below y=94
+    bl=[top]+blobs[1:]+frames+[compose().resize((140,163),Image.LANCZOS)]
     assert len(bl)==103+len(frames);body=b'';off=[]
     for i,b in enumerate(bl):
         a=px(b);d=a.tobytes()
         if i==0 or 102<=i<102+len(frames):
-            for q in (0,8,16,24,32,40):
+            for q in ((0,64,32,16) if QUALITY==0 else (QUALITY,16,12)):
                 r=rle(px(calm(b,q)))
                 if r:break
             assert r,'too detailed';assert dec(r,b.width,b.height)==px(calm(b,q)).tobytes();print('picture',i,len(r),'q',q);d=r
+        if 11<=i<21 or 92<=i<102:   # clock digits packed, as on the proven face
+            r=rle(px(calm(b,12)));d=r
+        if i==len(bl)-1:
+            r=rle(px(calm(b,QUALITY)))
+            if r and len(r)<len(d):d=r
         off.append(len(body));body+=d+bytes(-len(d)%4)   # keep every picture on a 4-byte step
     h=bytes([0x81,len(fields),len(bl)])+struct.pack('<H',num)+b''.join(struct.pack('<BBHHHH',*f) for f in fields).ljust(390,b'\0')+bytes(5)+struct.pack('<250I',*(off+[0]*(250-len(off))))+struct.pack('<H',len(frames))+bytes(498)
     assert len(h)==1900;return h+body
