@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Watch face</title>
+<style>body{margin:0;background:#0b0d12;color:#fff;font:17px/1.4 -apple-system,system-ui,sans-serif;padding:24px 20px;text-align:center}canvas{width:180px;height:213px;border-radius:26px;border:2px solid #2a303c;background:#000}button{display:block;width:100%;max-width:340px;margin:20px auto;padding:17px;border:0;border-radius:16px;background:#ff8a3d;color:#1e0a00;font:700 19px -apple-system,system-ui,sans-serif}button:disabled{opacity:.4}#s{font-weight:600;min-height:48px}progress{width:100%;max-width:340px;height:10px}pre{text-align:left;font-size:11px;color:#8d96a8;white-space:pre-wrap;word-break:break-all}</style></head><body>
+<canvas id="c" width="240" height="284"></canvas><p id="s">Loading today's face…</p><progress id="p" max="1" value="0"></progress><button id="b" disabled>Send to watch</button><pre id="l"></pre>
+<script>
+const $=i=>document.getElementById(i),say=t=>{$('s').textContent=t;log(t)},log=t=>$('l').textContent+=new Date().toLocaleTimeString()+'  '+t+'\n';
+const U=n=>'0000'+n+'-0000-1000-8000-00805f9b34fb',hex=a=>[...a].map(x=>x.toString(16).padStart(2,'0')).join(''),un=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16))),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const W=240,H=284,PW=140,PH=163,SIZE=(W*H+PW*PH)*2,CHUNK=244,GAP=+new URLSearchParams(location.search).get('gap')||60;
+let face,busy=false,buf=[],got=[];
+async function load(){
+  const key=location.hash.slice(1);if(!/^[0-9a-f]{64}$/.test(key))throw Error('This link is missing its key. Open the full link.');
+  const r=await fetch('face.bin?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Could not load the picture.');
+  const d=new Uint8Array(await r.arrayBuffer()),k=await crypto.subtle.importKey('raw',un(key),'AES-GCM',false,['decrypt']);
+  face=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:d.slice(0,12)},k,d.slice(12)));
+  if(face.length!==SIZE)throw Error('The picture is the wrong size, so nothing will be sent.');
+  const x=$('c').getContext('2d'),m=x.createImageData(W,H);
+  for(let i=0;i<W*H;i++){const v=face[2*i]<<8|face[2*i+1];m.data.set([(v>>11)*255/31,(v>>5&63)*255/63,(v&31)*255/31,255],4*i)}
+  x.putImageData(m,0,0)}
+function onNote(e){const v=e.target.value;buf.push(...new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
+  while(buf.length>=5){if(buf[0]!==0xfe||buf[1]!==0xea){buf.shift();continue}const n=((buf[2]&15)<<8)|buf[3];if(n<5){buf.shift();continue}if(buf.length<n)break;const f=buf.splice(0,n);got.push(f);log('watch: '+hex(f))}}
+async function reply(cmd,ms){for(const end=Date.now()+ms;Date.now()<end;await wait(50)){const i=got.findIndex(f=>f[4]===cmd);if(i>=0)return got.splice(i,1)[0]}return null}
+const put=(c,d)=>c.writeValueWithoutResponse?c.writeValueWithoutResponse(d):c.writeValue(d);
+async function send(dev){
+  if(busy)return;busy=true;$('b').disabled=true;buf=[];got=[];
+  try{
+    say('Connecting…');const g=await dev.gatt.connect(),sv=await g.getPrimaryService(U('feea'));
+    const ctl=await sv.getCharacteristic(U('fee2')),dat=await sv.getCharacteristic(U('fee6')),nt=await sv.getCharacteristic(U('fee3'));
+    await nt.startNotifications();nt.addEventListener('characteristicvaluechanged',onNote);
+    say('Checking the watch…');await put(ctl,un('feea200539'));
+    const q=await reply(0x39,6000);
+    if(!q||hex(q.slice(-9))!=='00f0008c011c00a3ff')throw Error('The watch did not report the size I expect. Nothing was sent.');
+    say('Sending… keep this page open');
+    await put(ctl,un('feea20096e'+SIZE.toString(16).padStart(8,'0')));await wait(700);
+    for(let i=0;i<SIZE;i+=CHUNK){await put(dat,face.slice(i,i+CHUNK));$('p').value=Math.min(1,(i+CHUNK)/SIZE);await wait(GAP)}
+    const a=await reply(0x6e,15000);log(a?'finished reply '+hex(a):'no finished reply');
+    await put(ctl,un('feea20096e00000000'));await wait(500);await put(ctl,un('feea200539'));await reply(0x39,3000);
+    try{localStorage.setItem('sent',new Date().toDateString())}catch(e){}
+    say(a?'Sent. Check your watch.':'Sent, but the watch did not confirm. Check it.');
+    await wait(500);dev.gatt.disconnect();
+  }catch(e){say(e.message||String(e));try{dev.gatt.disconnect()}catch(_){}}
+  busy=false;$('b').disabled=false}
+$('b').onclick=async()=>{try{send(await navigator.bluetooth.requestDevice({filters:[{namePrefix:'R30'}],optionalServices:[U('feea')]}))}catch(e){say('Watch not picked: '+(e.message||e))}};
+(async()=>{try{await load();if(!navigator.bluetooth){say('Open this page in the Bluetooth browser, not Safari.');return}
+  $('b').disabled=false;say('Ready.');
+  if(new URLSearchParams(location.search).has('auto')&&navigator.bluetooth.getDevices){const d=(await navigator.bluetooth.getDevices()).find(x=>/^R30/.test(x.name||''));log('remembered watch: '+(d?d.name:'none'));if(d)send(d)}
+}catch(e){say(e.message||String(e))}})();
+</script></body></html>
