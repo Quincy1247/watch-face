@@ -28,19 +28,18 @@ const put=(c,d)=>c.writeValueWithoutResponse?c.writeValueWithoutResponse(d):c.wr
 function crc16(d){let c=0xfeea;for(const b of d){c^=b<<8;for(let i=0;i<8;i++)c=c&0x8000?(c<<1^0x1021)&65535:c<<1&65535}return c}
 /* The watch asks for each piece by number (74 + index) and ends with FFFF + a check code of the whole picture. */
 const QS=new URLSearchParams(location.search),mem=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
-const plan=()=>{const w=+mem('ahead')||0;return QS.has('ahead')?[4,2,1,1,1]:w>1?[w,1,1,1]:[1,1,1]};
-async function transfer(ctl,dat,t){
+async function transfer(ctl,dat,t,W=1,src=face,trial=false){const SIZE=src.length;
   /* W pieces under way at once: only after a test (?ahead=1) proved that this watch keeps up; any slip goes back to one at a time */
-  const PLAN=plan(),W=BIG?1:PLAN[t-1]||1,ahead=W>1;t=ahead?1:Math.max(1,t-PLAN.filter(x=>x>1).length);let nextSend=0;if(ahead)log('pieces under way at once: '+W);
-  const crc=crc16(face),att=t<3?244:180,gap=[0,0,20,60][t];let N=t===1&&BIG?BIG:att,t0=Date.now(),last=-1,rep=0,quiet=0,sent=0;got=[];
+  const ahead=W>1;let nextSend=0;log(trial?'trial with '+W+' pieces at once':'pieces at once: '+W);
+  const crc=crc16(src),att=t<3?244:180,gap=[0,0,20,60][t];let N=t===1&&BIG?BIG:att,t0=Date.now(),last=-1,rep=0,quiet=0,sent=0;got=[];
   log('try '+t+', check code '+crc.toString(16));$('p').value=0;await put(ctl,un('feea200974'+SIZE.toString(16).padStart(8,'0')));
-  const cancel=async why=>{if(ahead)mem('ahead','1');log('stopped: '+why);try{await put(ctl,un('feea200974ffffffff'))}catch(e){}return false};
-  const piece=async i=>{const d=face.slice(i*N,(i+1)*N);for(let o=0;o<d.length;o+=att){await put(dat,d.slice(o,o+att));if(gap&&d.length>att)await wait(gap)}sent++;if(i%8===0||N>1000)$('p').value=Math.min(1,(i+1)*N/SIZE)};
+  const cancel=async why=>{log('stopped: '+why);try{await put(ctl,un('feea200974ffffffff'))}catch(e){}return false};
+  const piece=async i=>{const d=src.slice(i*N,(i+1)*N);for(let o=0;o<d.length;o+=att){await put(dat,d.slice(o,o+att));if(gap&&d.length>att)await wait(gap)}sent++;if(i%8===0||N>1000)$('p').value=Math.min(1,(i+1)*N/SIZE)};
   for(;;){
     const f=await reply([0x74,0xba],last<0?8000:ahead?1500:3000,10);
     if(!f){if(last<0)return cancel('the watch never asked for the picture');if(++quiet>4)return cancel('the watch went quiet at piece '+last);log('no answer, sending piece '+last+' again');if(ahead)return cancel('the watch lost step');await piece(last);continue}
     if(f[4]===0xba){if(f[5]===1&&f.length>=8){const n=f[6]|f[7]<<8;if(n>=20&&n<=32768)N=n;log('piece size '+N)}continue}
-    if(f.length>=9){const c=f[7]<<8|f[8];log('watch check code '+c.toString(16)+', pieces sent '+sent);if(c!==crc)return cancel('check codes differ');await put(ctl,un('feea20097400000000'));if(ahead)mem('ahead',String(W));log('sent '+Math.round(SIZE/1024)+' KB in '+Math.round((Date.now()-t0)/1000)+' seconds, piece size '+N);return true}
+    if(f.length>=9){const c=f[7]<<8|f[8];log('watch check code '+c.toString(16)+', pieces sent '+sent);if(c!==crc)return cancel('check codes differ');if(trial){await put(ctl,un('feea200974ffffffff'));const ms=(Date.now()-t0)/Math.ceil(SIZE/N);log('trial passed: '+Math.round(ms)+' ms a piece');return ms}await put(ctl,un('feea20097400000000'));log('sent '+Math.round(SIZE/1024)+' KB in '+Math.round((Date.now()-t0)/1000)+' seconds, piece size '+N);return true}
     const i=f[5]<<8|f[6];if(f.length!==7||i*N>=SIZE)return cancel('odd request '+hex(f));
     quiet=0;rep=i===last?rep+1:0;if(rep>8)return cancel('piece '+i+' was asked for again and again');if(ahead){if(i>nextSend||i<last)return cancel('the watch lost step at piece '+i);last=i;while(nextSend<i+W&&nextSend*N<SIZE)await piece(nextSend++)}else{last=i;await piece(i)}}}
 const pick=async()=>dev0||(dev0=await known())||(dev0=await navigator.bluetooth.requestDevice(new URLSearchParams(location.search).has('all')?{acceptAllDevices:true,optionalServices:OPT}:{filters:[{namePrefix:'R30'},{services:[U('feea')]}],optionalServices:OPT}));
@@ -60,7 +59,13 @@ async function send({g,ctl,dat}){
   const bat=(await read(g,'180f','2a19')).getUint8(0);log('battery '+bat+'%');if(bat<10)throw Error('Charge the watch to at least 10% first (now '+bat+'%). Nothing was sent.');
   got=[];await put(ctl,un('feea200584'));const q=await reply(0x84,6000);if(!q||q[q.length-1]!==0x3c)throw Error('The watch did not report face type 60. Nothing was sent.');
   log('face before: '+await current(ctl));BIG=0;got=[];if(mem('big')!=='no'){await put(ctl,un('feea2006ba01'));const f=await reply(0xba,1500),n=f&&f.length>=8&&f[5]===1?f[6]|f[7]<<8:0;if(n>=20&&n<=32768)BIG=n;if(!BIG)mem('big','no');log('largest piece the watch takes: '+(BIG||'no answer'))}say('Sending… keep this page open');
-  let ok=false;for(let t=1,n=plan().length;t<=n&&!ok;t++){if(t>1){say('Trying again ('+t+' of '+n+')…');await wait(1500)}ok=await transfer(ctl,dat,t)}
+  /* how many pieces can this watch take at once? a short trial with the start of the file, never installed; the answer is kept */
+  let W=+mem('ahead')||0;
+  if(!BIG&&(QS.has('ahead')||!W)){say('Finding the fastest speed…');const part=face.slice(0,48*244);let best=0,base=0;W=1;
+    for(const w of [1,2,4,8]){const ms=await transfer(ctl,dat,1,w,part,true);await wait(700);if(!ms)break;if(!best||ms<best*.93){best=ms;W=w}}
+    mem('ahead',String(W));log('fastest setting: '+W)}
+  if(BIG)W=1;say('Sending… keep this page open');
+  let ok=false;for(let t=1;t<=3&&!ok;t++){if(t>1){W=1;mem('ahead','1');say('Trying again ('+t+' of 3)…');await wait(1500)}ok=await transfer(ctl,dat,t,W)}
   if(!ok)throw Error('The face did not arrive whole, so I cancelled it. Your photo face is still there. Screenshot this page for Claude.');
   await wait(2000);log('face after: '+await current(ctl));try{localStorage.setItem('face',fid)}catch(e){}say('Sent, and the watch confirmed every piece. If the live face is not showing, tap Show next face until it is.')}
 async function next({ctl}){const c=await current(ctl);if(c===null)throw Error('The watch did not say which face it shows.');
@@ -68,7 +73,7 @@ async function next({ctl}){const c=await current(ctl);if(c===null)throw Error('T
   await put(ctl,un('feea20061901'));await wait(500);say('Back at the first face.')}
 async function photo({ctl}){await put(ctl,un('feea20061903'));await wait(900);say('Now showing face '+await current(ctl)+' (your photo face is 3).')}
 $('b').onclick=()=>run(send);$('n').onclick=()=>run(next);$('o').onclick=()=>run(photo);
-(async()=>{try{await load();for(let i=0;i<40&&!navigator.bluetooth;i++)await wait(100);if(!navigator.bluetooth){say('Bluetooth is off for this page. In Safari, tap the page menu, then beacio, and turn it on.');return}$('b').disabled=false;say('Ready (fast version 6).');
+(async()=>{try{await load();for(let i=0;i<40&&!navigator.bluetooth;i++)await wait(100);if(!navigator.bluetooth){say('Bluetooth is off for this page. In Safari, tap the page menu, then beacio, and turn it on.');return}$('b').disabled=false;say('Ready (fast version 7).');
   if(new URLSearchParams(location.search).has('auto')){let on='';try{on=localStorage.getItem('face')||''}catch(e){}
     if(on===fid&&!new URLSearchParams(location.search).has('force')){say('Your to-dos and schedule on the watch are up to date. Nothing to send.');return}
     dev0=await known();if(!dev0){say('This page does not know your watch yet. Tap Send to watch once.');return}
