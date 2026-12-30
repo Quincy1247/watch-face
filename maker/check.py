@@ -13,8 +13,8 @@ for x in f[:18]:
     assert x[2]+x[4]<=240 and x[3]+x[5]<=284 and x[4]%2==0
     for k in range(cnt.get(x[0],10)):
         i=x[1]+k
-        if 11<=i<21 or 92<=i<102:assert len(dec(b[1900+o[i]:],26,38))==26*38*2;continue
+        if 95<=i<102:assert size(b,o,i)==32;continue   # tens of the hour are only blank, 1 or 2
         if i:assert 0<=size(b,o,i)-x[4]*(2 if x[0]==0xd8 and k>10 else 1)*x[5]*2<4,(hex(x[0]),i)
-assert all(b[1900+k:1902+k]!=b'\x08\x21' for k in o[1:11]+o[21:92]) and b[1900:1902]==b'\x08\x21' and size(b,o,0)<=65535
+assert all(b[1900+k:1902+k]!=b'\x08\x21' for k in o[1:102]) and b[1900:1902]==b'\x08\x21' and size(b,o,0)<=65535
 img(dec(b[1900:1900+o[1]],240,284),240,284).resize((720,852)).save('decoded_bg.png')
 print('tap.bin OK',len(b),'bytes, background',o[1])

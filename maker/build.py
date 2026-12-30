@@ -32,11 +32,11 @@ def down(p,w,h):return Image.open(p).convert('RGB').resize((w,h),Image.LANCZOS)
 def tiles(p,w,h):
     im=Image.open(p).convert('RGB');n=im.width//(w*4);im=im.resize((w*n,h),Image.LANCZOS);return [im.crop((i*w,0,i*w+w,h)) for i in range(n)]
 blk=lambda w,h,n:[Image.new('RGB',(w,h))]*n
-bg=down('bg4.png',240,284);clock=tiles('clock.png',26,38);temp=[i.crop((0,4,14,22)) for i in tiles('temp.png',14,26)];deg=[i.crop((0,4,28,22)) for i in tiles('deg.png',28,26)];ap=tiles('ap.png',16,12);batt=[i.crop((0,2,8,12)) for i in tiles('batt.png',8,14)];wx=tiles('wx.png',22,22)
+bg=down('bg4.png',240,284);clock=[i.crop((0,3,26,35)) for i in tiles('clock.png',26,38)];temp=[i.crop((0,4,14,22)) for i in tiles('temp.png',14,26)];deg=[i.crop((0,4,28,22)) for i in tiles('deg.png',28,26)];ap=tiles('ap.png',16,12);batt=[i.crop((0,2,8,12)) for i in tiles('batt.png',8,14)];wx=tiles('wx.png',22,22)
 hide=4   # y of the unused fields: black tiles on the black strip at the very top
-blobs=[bg]+blk(4,4,10)+clock+blk(4,4,10)+blk(4,4,10)+ap+batt+temp+deg+blk(4,4,7)+blk(4,4,10)+wx+[blk(26,38,1)[0]]+clock[1:3]+blk(26,38,7)
-CX=100;CY=44
-fields=[(0x01,0,0,0,240,284),(0x47,1,192,hide,4,4),(0x48,1,206,hide,4,4),(0x43,11,CX+64,CY,26,38),(0x44,11,CX+91,CY,26,38),(0x40,92,CX-1,CY,26,38),(0x41,11,CX+26,CY,26,38),
+blobs=[bg]+blk(4,4,10)+clock+blk(4,4,10)+blk(4,4,10)+ap+batt+temp+deg+blk(4,4,7)+blk(4,4,10)+wx+[blk(26,32,1)[0]]+clock[1:3]+blk(4,4,7)
+CX=100;CY=47
+fields=[(0x01,0,0,0,240,284),(0x47,1,192,hide,4,4),(0x48,1,206,hide,4,4),(0x43,11,CX+64,CY,26,32),(0x44,11,CX+91,CY,26,32),(0x40,92,CX-1,CY,26,32),(0x41,11,CX+26,CY,26,32),
 (0x83,21,53,hide,4,4),(0x93,31,187,hide,4,4),(0x73,31,121,hide,4,4),(0x45,41,218,70,16,12),(0x46,42,218,70,16,12),(0xd3,43,204,29,8,10),(0xd8,53,68,49,14,18),(0x60,66,54,hide,4,4),(0x30,73,158,hide,4,4),(0x11,73,114,hide,4,4),(0xd6,83,14,47,22,22)]
 import glob,os
 QUALITY=int(os.environ.get('Q','40'))   # colours per picture
@@ -67,8 +67,8 @@ def make(num=50247):
                 r=rle(px(calm(b,q)))
                 if r:break
             assert r,'too detailed';assert dec(r,b.width,b.height)==px(calm(b,q)).tobytes();print('picture',i,len(r),'q',q);d=r
-        if 11<=i<21 or 92<=i<102:   # clock digits packed, as on the proven face
-            r=rle(px(grey(b)));d=r
+        # clock digits stay plain: packed ones came up as static on the real watch until the face was changed
+        assert not(11<=i<21 or 92<=i<102) or d[:2]!=b'\x08\x21'
         if i==len(bl)-1:
             r=rle(px(calm(b,10)))
             if r and len(r)<len(d):d=r

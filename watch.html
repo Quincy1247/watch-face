@@ -14,7 +14,7 @@ async function load(){
 if(!r.ok)throw Error('Could not load the picture.');
   const d=new Uint8Array(await r.arrayBuffer()),k=await crypto.subtle.importKey('raw',un(key),'AES-GCM',false,['decrypt']);
   face=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:d.slice(0,12)},k,d.slice(12)));
-  SIZE=face.length;{const v=new DataView(face.buffer,face.byteOffset),n=face[2],p=face.slice(1900+v.getUint32(400+408,true),1900+v.getUint32(400+4*(n-1),true));fid=crc16(p)+'-'+p.length} /* only the to-do and schedule screens: a new weather line alone is no reason to send */if(face[0]!==0x81||face[1]!==19||face[2]<105||SIZE<60000||SIZE>=565248)throw Error('The face file looks wrong, so nothing will be sent.');
+  SIZE=face.length;{const v=new DataView(face.buffer,face.byteOffset),n=face[2],p=face.slice(1900+v.getUint32(400+44,true),1900+v.getUint32(400+4*(n-1),true));fid=crc16(p)+'-'+p.length} /* only the digits, to-do and schedule screens: a new weather line alone is no reason to send */if(face[0]!==0x81||face[1]!==19||face[2]<105||SIZE<60000||SIZE>=565248)throw Error('The face file looks wrong, so nothing will be sent.');
   const x=$('c').getContext('2d'),m=x.createImageData(PW,PH),dv=new DataView(face.buffer,face.byteOffset),st=1900+dv.getUint32(400+4*(face[2]-1),true);let u=0;
   const px=(h,l)=>{const v=h<<8|l;m.data.set([(v>>11)*255/31,(v>>5&63)*255/63,(v&31)*255/31,255],4*u++)};
   if(face[st]===8&&face[st+1]===33){let p=st+2+2*PH;while(u<PW*PH&&p+2<face.length){for(let n=face[p+2];n--&&u<PW*PH;)px(face[p],face[p+1]);p+=3}}
@@ -69,7 +69,7 @@ async function send({g,ctl,dat}){
   if(BIG)W=1;say('Sending… keep this page open');
   let ok=false;for(let t=1;t<=3&&!ok;t++){if(t>1){W=1;mem('ahead','1');say('Trying again ('+t+' of 3)…');await wait(1500)}ok=await transfer(ctl,dat,t,W)}
   if(!ok)throw Error('The face did not arrive whole, so I cancelled it. Your photo face is still there. Screenshot this page for Claude.');
-  await wait(2000);const show=async n=>{await put(ctl,un('feea200619'+n.toString(16).padStart(2,'0')));await wait(1300)};
+  await wait(2000);const show=async n=>{await put(ctl,un('feea200619'+n.toString(16).padStart(2,'0')));await wait(1800)};
   /* the watch may still draw with the old face's pictures: leave the face and come back, so it loads the new one */
   const now=await current(ctl);log('face after: '+now);if(now){say('Refreshing the watch…');await show(now===1?2:1);await show(now);let c=await current(ctl);if(c!==now){await show(now);c=await current(ctl)}log('refreshed, showing face '+c)}try{localStorage.setItem('face',fid)}catch(e){}say('Sent, and the watch confirmed every piece. If the live face is not showing, tap Show next face until it is.')}
 async function next({ctl}){const c=await current(ctl);if(c===null)throw Error('The watch did not say which face it shows.');
@@ -77,7 +77,7 @@ async function next({ctl}){const c=await current(ctl);if(c===null)throw Error('T
   await put(ctl,un('feea20061901'));await wait(500);say('Back at the first face.')}
 async function photo({ctl}){await put(ctl,un('feea20061903'));await wait(900);say('Now showing face '+await current(ctl)+' (your photo face is 3).')}
 $('b').onclick=()=>run(send);$('n').onclick=()=>run(next);$('o').onclick=()=>run(photo);
-(async()=>{try{await load();for(let i=0;i<40&&!navigator.bluetooth;i++)await wait(100);if(!navigator.bluetooth){say('Bluetooth is off for this page. In Safari, tap the page menu, then beacio, and turn it on.');return}$('b').disabled=false;say('Ready (fast version 9).');
+(async()=>{try{await load();for(let i=0;i<40&&!navigator.bluetooth;i++)await wait(100);if(!navigator.bluetooth){say('Bluetooth is off for this page. In Safari, tap the page menu, then beacio, and turn it on.');return}$('b').disabled=false;say('Ready (fast version 10).');
   if(new URLSearchParams(location.search).has('auto')){let on='';try{on=localStorage.getItem('face')||''}catch(e){}
     if(on===fid&&!new URLSearchParams(location.search).has('force')){say('Your to-dos and schedule on the watch are up to date. Nothing to send.');return}
     dev0=await known();if(!dev0){say('This page does not know your watch yet. Tap Send to watch once.');return}
