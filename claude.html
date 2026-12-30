@@ -1,0 +1,32 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Watch button</title>
+<style>body{margin:0;background:#0b0d12;color:#fff;font:17px/1.4 -apple-system,system-ui,sans-serif;padding:40px 20px;text-align:center}button{display:block;width:100%;max-width:340px;margin:18px auto;padding:17px;border:0;border-radius:16px;background:#ff8a3d;color:#1e0a00;font:700 19px -apple-system,system-ui,sans-serif}button:disabled{opacity:.4}#s{font-weight:600;font-size:20px;min-height:56px}pre{text-align:left;font-size:12px;color:#8d96a8;white-space:pre-wrap;word-break:break-all}</style></head><body>
+<p id="s">Loading…</p><button id="b">Connect the watch</button><button id="t" style="background:#2a303c;color:#fff">Test without the watch</button><pre id="l"></pre>
+<script>
+const $=i=>document.getElementById(i),log=t=>$('l').textContent+=new Date().toLocaleTimeString()+'  '+t+'\n',say=t=>{$('s').textContent=t;log(t)};
+const U=n=>'0000'+n+'-0000-1000-8000-00805f9b34fb',un=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16))),hex=a=>[...a].map(x=>x.toString(16).padStart(2,'0')).join(''),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const NAME=new URLSearchParams(location.search).get('run')||'Talk to Claude';
+let dev=null,ctl=null,buf=[],last=0,armed=0,busy=false,lock=null;
+function go(why){if(Date.now()-last<2500)return;last=Date.now();log(why);say('Opening Claude…');location.href='shortcuts://run-shortcut?name='+encodeURIComponent(NAME)}
+function onNote(e){const v=e.target.value;buf.push(...new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
+  while(buf.length>=5){if(buf[0]!==0xfe||buf[1]!==0xea){buf.shift();continue}const n=((buf[2]&15)<<8)|buf[3];if(n<5){buf.shift();continue}if(buf.length<n)break;const f=buf.splice(0,n);log('watch: '+hex(f));
+    if(f[4]===0x66&&Date.now()-armed>1200)go('shutter pressed')}}
+async function arm(){if(ctl){const d=un('feea200566');await(ctl.writeValueWithoutResponse?ctl.writeValueWithoutResponse(d):ctl.writeValue(d));armed=Date.now()}}
+let tries=0;
+async function find(tap){let l=[];try{l=await navigator.bluetooth.getDevices()}catch(e){log('remembered list: '+(e.message||e))}
+  const d=l.filter(x=>/^R30/.test(x.name||''));log('remembered watches: '+d.length);if(d.length&&!(tap&&tries>=2))return d[d.length-1];
+  if(!tap)return null;tries=0;return navigator.bluetooth.requestDevice({filters:[{namePrefix:'R30'},{services:[U('feea')]}],optionalServices:[U('feea'),U('180a'),U('180f')]})}
+async function connect(tap){if(busy)return;busy=true;$('b').disabled=true;ctl=null;let step='';
+  for(let t=1;t<=4;t++){try{
+    step='find the watch';dev=await find(tap&&t===1);if(!dev){say('Tap Connect the watch.');break}
+    step='connect';say(t>1?'Connecting… (try '+t+')':'Connecting…');const g=await Promise.race([dev.gatt.connect(),wait(20000).then(()=>{throw Error('no answer')})]);
+    step='open the service';const sv=await g.getPrimaryService(U('feea'));const nt=await sv.getCharacteristic(U('fee3')),c=await sv.getCharacteristic(U('fee2'));
+    step='listen';buf=[];nt.addEventListener('characteristicvaluechanged',onNote);await nt.startNotifications();
+    step='open the camera screen';ctl=c;await arm();try{lock=await navigator.wakeLock?.request('screen')}catch(e){}tries=0;say('Ready. Press the shutter on your watch.');break
+  }catch(e){ctl=null;log('could not '+step+': '+(e.name||'')+' '+(e.message||String(e)));try{dev&&dev.gatt.disconnect()}catch(_){}
+    if(step==='find the watch'){say('Watch not picked.');break}
+    if(t===4){tries+=2;say('Could not reach the watch. Close other watch pages, then tap Connect the watch.')}else await wait(2500)}}
+  busy=false;$('b').disabled=false}
+document.addEventListener('visibilitychange',async()=>{if(document.hidden)return;last=0;try{if(busy)return;if(ctl&&dev.gatt.connected){await arm();say('Ready. Press the shutter on your watch.')}else if(dev)connect()}catch(e){ctl=null;connect()}});
+$('b').onclick=()=>connect(true);$('t').onclick=()=>{last=0;go('test')};
+(async()=>{for(let i=0;i<40&&!navigator.bluetooth;i++)await wait(100);if(!navigator.bluetooth){say('Bluetooth is off for this page. In Safari, tap the page menu, then beacio, and turn it on.');return}log('button version 3');connect(false)})();
+</script></body></html>
