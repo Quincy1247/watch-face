@@ -45,7 +45,7 @@ async function run(fn){if(busy)return;busy=true;for(const i of 'bno')$(i).disabl
 async function send({g,ctl,dat}){
   say('Checking the watch…');const sw=new TextDecoder().decode(await read(g,'180a','2a28'));log('software '+sw);
   if(!sw.startsWith('MOY-LFO3-'))throw Error('This is not the watch the face was made for. Nothing was sent.');
-  const bat=(await read(g,'180f','2a19')).getUint8(0);log('battery '+bat+'%');if(bat<50)throw Error('Charge the watch to at least 50% first (now '+bat+'%). Nothing was sent.');
+  const bat=(await read(g,'180f','2a19')).getUint8(0);log('battery '+bat+'%');if(bat<10)throw Error('Charge the watch to at least 10% first (now '+bat+'%). Nothing was sent.');
   got=[];await put(ctl,un('feea200584'));const q=await reply(0x84,6000);if(!q||q[q.length-1]!==0x3c)throw Error('The watch did not report face type 60. Nothing was sent.');
   log('face before: '+await current(ctl));say('Sending… keep this page open');
   let ok=false;for(let t=1;t<=3&&!ok;t++){if(t>1){say('Trying again ('+t+' of 3)…');await wait(1500)}ok=await transfer(ctl,dat,t)}
@@ -56,5 +56,5 @@ async function next({ctl}){const c=await current(ctl);if(c===null)throw Error('T
   await put(ctl,un('feea20061901'));await wait(500);say('Back at the first face.')}
 async function photo({ctl}){await put(ctl,un('feea20061903'));await wait(900);say('Now showing face '+await current(ctl)+' (your photo face is 3).')}
 $('b').onclick=()=>run(send);$('n').onclick=()=>run(next);$('o').onclick=()=>run(photo);
-(async()=>{try{await load();if(!navigator.bluetooth){say('Open this page in Bluefy, not Safari.');return}$('b').disabled=false;say('Ready (live version 1).')}catch(e){say(e.message||String(e))}})();
+(async()=>{try{await load();if(!navigator.bluetooth){say('Open this page in Bluefy, not Safari.');return}$('b').disabled=false;say('Ready (live version 2).')}catch(e){say(e.message||String(e))}})();
 </script></body></html>
