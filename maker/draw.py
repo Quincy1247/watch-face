@@ -20,10 +20,12 @@ while 1:
     h=R*12.4+6;A=172-h;y=(A-20-(M and 2+9*M)-sum(map(B,N)))/7
     if y>=9.3 or R<=2:break
     R-=1
+if y<8.5:raise SystemExit('TOO MANY EXTRAS: keep only the first extra of each day in face.json and run again')
 T=T[:2*R];y=min(y,12);z=min(11.2,y+1)
 t=''.join('<div>'+''.join(f'<p><b>{i+1}</b>{T[i]}</p>' for i in r if i<len(T))+'</div>' for r in(range(R),range(R,2*R)))
 e=P.get(key(Y));q=e and e[2] and e[2]+(' gm' if e[2]=='1' else ' gms')
-g=f'<p class="n"><b>{Y:%a} {key(Y)}</b><b>{e[0]}</b><span>{e[1]}</span><i>{q or ""}</i></p>' if e else f'<p class="n"><b>{Y:%a} {key(Y)}</b><span>Available today</span></p>'
+NS=' style="font-size:12.2px;gap:5px"' if e and len(e[0]+e[1])>12 else ''
+g=f'<p class="n"{NS}><b>{Y:%a} {key(Y)}</b><b>{e[0]}</b><span>{e[1]}</span><i>{q or ""}</i></p>' if e else f'<p class="n"><b>{Y:%a} {key(Y)}</b><span>Available today</span></p>'
 g='<div class="q">'+g+''.join(f'<h6>{a}</h6>' for a in X(Y))+'</div>'
 L=''.join(f'<p>{a}<svg width="13" height="13" viewBox="0 0 24 24">{I[i]}</svg><b>{n}°</b></p>' for a,(i,n) in x.get('later',{}).items())
 def cell(e,n):
