@@ -8,7 +8,9 @@ const W=240,H=284,PW=140,PH=163,PREV=PW*PH*2,_=0;
 let ver='',fid='',BIG=0,SIZE=0,face,busy=false,buf=[],got=[];
 async function load(){
   const key=location.hash.slice(1);if(!/^[0-9a-f]{64}$/.test(key))throw Error('This link is missing its key. Open the full link.');
-  let r;try{const q=await fetch('https://api.github.com/repos/Quincy1247/watch-face/commits/main',{cache:'no-store'}),sha=(await q.json()).sha; /* newest version, never an old copy */
+  let r;try{ /* the newest face of the two places where faces are posted, never an old copy */
+    const last=async b=>{try{const q=await fetch('https://api.github.com/repos/Quincy1247/watch-face/commits?path=tap.bin&per_page=1&sha='+encodeURIComponent(b),{cache:'no-store'});if(!q.ok)return null;const c=(await q.json())[0];return c?{sha:c.sha,at:Date.parse(c.commit.committer.date)}:null}catch(e){return null}};
+    const f=(await Promise.all([last('main'),last('claude/face')])).filter(Boolean).sort((x,y)=>y.at-x.at);if(!f.length)throw 0;const sha=f[0].sha;log('face made '+new Date(f[0].at).toLocaleString());
     r=await fetch('https://raw.githubusercontent.com/Quincy1247/watch-face/'+sha+'/tap.bin');if(!r.ok)throw 0;ver=r.url.split('/watch-face/')[1]?.slice(0,40)||'';log('newest face loaded')}
   catch(e){log('could not check for the newest face, using the stored one');r=await fetch('tap.bin?t='+Date.now(),{cache:'no-store'})}
 if(!r.ok)throw Error('Could not load the picture.');
@@ -77,7 +79,7 @@ async function next({ctl}){const c=await current(ctl);if(c===null)throw Error('T
   await put(ctl,un('feea20061901'));await wait(500);say('Back at the first face.')}
 async function photo({ctl}){await put(ctl,un('feea20061903'));await wait(900);say('Now showing face '+await current(ctl)+' (your photo face is 3).')}
 $('b').onclick=()=>run(send);$('n').onclick=()=>run(next);$('o').onclick=()=>run(photo);
-(async()=>{try{await load();for(let i=0;i<40&&!navigator.bluetooth;i++)await wait(100);if(!navigator.bluetooth){say('Bluetooth is off for this page. In Safari, tap the page menu, then beacio, and turn it on.');return}$('b').disabled=false;say('Ready (fast version 10).');
+(async()=>{try{await load();for(let i=0;i<40&&!navigator.bluetooth;i++)await wait(100);if(!navigator.bluetooth){say('Bluetooth is off for this page. In Safari, tap the page menu, then beacio, and turn it on.');return}$('b').disabled=false;say('Ready (fast version 11).');
   if(new URLSearchParams(location.search).has('auto')){let on='';try{on=localStorage.getItem('face')||''}catch(e){}
     if(on===fid&&!new URLSearchParams(location.search).has('force')){say('Your to-dos and schedule on the watch are up to date. Nothing to send.');return}
     dev0=await known();if(!dev0){say('This page does not know your watch yet. Tap Send to watch once.');return}

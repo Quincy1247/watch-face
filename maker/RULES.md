@@ -23,3 +23,5 @@ Example (made-up data):
 Build: `bash maker/make.sh <folder with face.json> <key>`. It must print "tap.bin OK" and end with "READY".
 "TOO MANY EXTRAS": keep only the first extra of each day; if needed drop those of the last days. "TOO LONG": shorten those texts.
 Look at watch-face.png once: no text may be cut off or touch other text. Commit only tap.bin.
+
+To build and upload in one go: `bash maker/post.sh <folder with face.json> <key>`. It must end with "POSTED". It uploads to the branch claude/face; the sending page takes the newest face of main and claude/face.
